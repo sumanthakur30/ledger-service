@@ -35,6 +35,9 @@ public class CreateVoucherRequest {
         private Double debit;
         private Double credit;
         private String lineNarration;
+        private Long partyId;
+        /** CUSTOMER or SUPPLIER when tagging AR/AP control lines. */
+        private String partyType;
 
         public Long getAccountId() { return accountId; }
         public void setAccountId(Long accountId) { this.accountId = accountId; }
@@ -44,5 +47,9 @@ public class CreateVoucherRequest {
         public void setCredit(Double credit) { this.credit = credit; }
         public String getLineNarration() { return lineNarration; }
         public void setLineNarration(String lineNarration) { this.lineNarration = lineNarration; }
+        public Long getPartyId() { return partyId; }
+        public void setPartyId(Long partyId) { this.partyId = partyId; }
+        public String getPartyType() { return partyType; }
+        public void setPartyType(String partyType) { this.partyType = partyType; }
     }
 }

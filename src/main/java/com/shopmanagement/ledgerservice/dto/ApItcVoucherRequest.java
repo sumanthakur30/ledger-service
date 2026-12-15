@@ -10,6 +10,8 @@ public class ApItcVoucherRequest {
     private Long apInvoiceId;
     private String invoiceNumber;
     private LocalDate invoiceDate;
+    /** Supplier id for party sub-ledger on AP tax (2000) line. */
+    private Long supplierId;
     private Long goodsReceiptId;
     private Double taxAmount;
     private Double cgstAmount;
@@ -24,6 +26,8 @@ public class ApItcVoucherRequest {
     public void setInvoiceNumber(String invoiceNumber) { this.invoiceNumber = invoiceNumber; }
     public LocalDate getInvoiceDate() { return invoiceDate; }
     public void setInvoiceDate(LocalDate invoiceDate) { this.invoiceDate = invoiceDate; }
+    public Long getSupplierId() { return supplierId; }
+    public void setSupplierId(Long supplierId) { this.supplierId = supplierId; }
     public Long getGoodsReceiptId() { return goodsReceiptId; }
     public void setGoodsReceiptId(Long goodsReceiptId) { this.goodsReceiptId = goodsReceiptId; }
     public Double getTaxAmount() { return taxAmount; }

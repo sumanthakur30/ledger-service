@@ -30,6 +30,10 @@ import com.shopmanagement.ledgerservice.dto.CreditInterestVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.GoodsReceiptVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.ItcReversalVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.LabCcSettlementVoucherRequest;
+import com.shopmanagement.ledgerservice.dto.PartyAgeingResponse;
+import com.shopmanagement.ledgerservice.dto.PartyOutstandingResponse;
+import com.shopmanagement.ledgerservice.dto.PartyReconcileResponse;
+import com.shopmanagement.ledgerservice.dto.PartyStatementResponse;
 import com.shopmanagement.ledgerservice.dto.PosSaleVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.ProfitAndLossResponse;
 import com.shopmanagement.ledgerservice.dto.PurchaseDebitNoteVoucherRequest;
@@ -54,6 +58,7 @@ import com.shopmanagement.ledgerservice.service.CreditInterestVoucherService;
 import com.shopmanagement.ledgerservice.service.FinalAccountsService;
 import com.shopmanagement.ledgerservice.service.GoodsReceiptVoucherService;
 import com.shopmanagement.ledgerservice.service.LabCcSettlementVoucherService;
+import com.shopmanagement.ledgerservice.service.PartySubLedgerService;
 import com.shopmanagement.ledgerservice.service.PeriodLockService;
 import com.shopmanagement.ledgerservice.service.PosSaleVoucherService;
 import com.shopmanagement.ledgerservice.service.PurchaseDebitNoteVoucherService;
@@ -92,6 +97,7 @@ public class LedgerController {
     private final BankReconciliationService bankReconciliationService;
     private final CashVsProfitService cashVsProfitService;
     private final AccountingSettingsService accountingSettingsService;
+    private final PartySubLedgerService partySubLedgerService;
 
     public LedgerController(
             ChartOfAccountsService chartOfAccountsService,
@@ -114,7 +120,8 @@ public class LedgerController {
             PeriodLockService periodLockService,
             BankReconciliationService bankReconciliationService,
             CashVsProfitService cashVsProfitService,
-            AccountingSettingsService accountingSettingsService) {
+            AccountingSettingsService accountingSettingsService,
+            PartySubLedgerService partySubLedgerService) {
         this.chartOfAccountsService = chartOfAccountsService;
         this.voucherService = voucherService;
         this.salesInvoiceVoucherService = salesInvoiceVoucherService;
@@ -136,6 +143,7 @@ public class LedgerController {
         this.bankReconciliationService = bankReconciliationService;
         this.cashVsProfitService = cashVsProfitService;
         this.accountingSettingsService = accountingSettingsService;
+        this.partySubLedgerService = partySubLedgerService;
     }
 
     @GetMapping("/dashboard")
@@ -325,6 +333,41 @@ public class LedgerController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return accountBookService.book(accountCode, from, to);
+    }
+
+    /** Party sub-ledger statement (date range + running outstanding). */
+    @GetMapping("/party-ledger/statement")
+    public PartyStatementResponse partyStatement(
+            @RequestParam String partyType,
+            @RequestParam Long partyId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return partySubLedgerService.statement(partyType, partyId, from, to);
+    }
+
+    /** Outstanding party balances (optional partyType / partyId filter). */
+    @GetMapping("/party-ledger/outstanding")
+    public PartyOutstandingResponse partyOutstanding(
+            @RequestParam(required = false) String partyType,
+            @RequestParam(required = false) Long partyId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
+        return partySubLedgerService.outstanding(partyType, partyId, asOf);
+    }
+
+    /** FIFO ageing buckets 0–30 / 31–60 / 61–90 / 90+ for open party outstanding. */
+    @GetMapping("/party-ledger/ageing")
+    public PartyAgeingResponse partyAgeing(
+            @RequestParam(required = false) String partyType,
+            @RequestParam(required = false) Long partyId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
+        return partySubLedgerService.ageing(partyType, partyId, asOf);
+    }
+
+    /** GL control 1100/2000 vs sum of party sub-ledger balances. */
+    @GetMapping("/party-ledger/reconcile")
+    public PartyReconcileResponse partyReconcile(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
+        return partySubLedgerService.reconcile(asOf);
     }
 
     @PatchMapping("/cash-book/lines/{lineId}/reconcile")

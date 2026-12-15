@@ -121,7 +121,9 @@ public class CollectionReceiptVoucherService {
 
         String lineHint = invNo.isEmpty() ? receiptLabel : invNo;
         voucher.addLine(line(cashOrBank.getId(), amount, 0, method + " " + lineHint, 1));
-        voucher.addLine(line(debtors.getId(), 0, amount, "AR clear " + lineHint, 2));
+        LedgerVoucherLine arClear = line(debtors.getId(), 0, amount, "AR clear " + lineHint, 2);
+        PartyLineSupport.tagCustomer(arClear, request.getCustomerId());
+        voucher.addLine(arClear);
         voucher.setTotalDebit(amount);
         voucher.setTotalCredit(amount);
         if (!CollectionReceiptPostingMath.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {

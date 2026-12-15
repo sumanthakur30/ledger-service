@@ -6,6 +6,8 @@ import java.time.LocalDate;
 public class SalesInvoiceVoucherRequest {
     private Long invoiceId;
     private String invoiceNumber;
+    /** Customer id for party sub-ledger on AR (1100) line. */
+    private Long customerId;
     private LocalDate invoiceDate;
     private Double subtotalAmount;
     private Double discountAmount;
@@ -23,6 +25,8 @@ public class SalesInvoiceVoucherRequest {
     public void setInvoiceId(Long invoiceId) { this.invoiceId = invoiceId; }
     public String getInvoiceNumber() { return invoiceNumber; }
     public void setInvoiceNumber(String invoiceNumber) { this.invoiceNumber = invoiceNumber; }
+    public Long getCustomerId() { return customerId; }
+    public void setCustomerId(Long customerId) { this.customerId = customerId; }
     public LocalDate getInvoiceDate() { return invoiceDate; }
     public void setInvoiceDate(LocalDate invoiceDate) { this.invoiceDate = invoiceDate; }
     public Double getSubtotalAmount() { return subtotalAmount; }

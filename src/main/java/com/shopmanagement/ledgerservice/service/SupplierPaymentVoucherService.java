@@ -96,7 +96,9 @@ public class SupplierPaymentVoucherService {
                         ? request.getNarration().trim()
                         : "Supplier payment " + voucherNo + " for " + doc + " (" + method + ")");
 
-        voucher.addLine(line(creditors.getId(), amount, 0, "AP clear " + doc, 1));
+        LedgerVoucherLine apClear = line(creditors.getId(), amount, 0, "AP clear " + doc, 1);
+        PartyLineSupport.tagSupplier(apClear, request.getSupplierId());
+        voucher.addLine(apClear);
         voucher.addLine(line(cashOrBank.getId(), 0, amount, method + " " + doc, 2));
         voucher.setTotalDebit(amount);
         voucher.setTotalCredit(amount);
