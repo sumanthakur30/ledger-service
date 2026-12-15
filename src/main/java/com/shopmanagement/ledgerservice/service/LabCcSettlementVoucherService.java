@@ -31,14 +31,17 @@ public class LabCcSettlementVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public LabCcSettlementVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -68,6 +71,9 @@ public class LabCcSettlementVoucherService {
             net = round2(gross - tds);
         }
 
+        LocalDate voucherDate = request.getVoucherDate() != null ? request.getVoucherDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         ensureAccount(tenantId, shopId, CODE_CC_EXPENSE, "Collection centre / outsource expense", "EXPENSE");
         ensureAccount(tenantId, shopId, CODE_TDS_PAYABLE, "TDS Payable", "LIABILITY");
@@ -80,7 +86,7 @@ public class LabCcSettlementVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber("LCC-" + request.getSettlementRunId());
-        voucher.setVoucherDate(request.getVoucherDate() != null ? request.getVoucherDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("JOURNAL");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());

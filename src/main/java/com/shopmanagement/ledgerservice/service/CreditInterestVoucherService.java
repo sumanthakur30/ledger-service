@@ -29,14 +29,17 @@ public class CreditInterestVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public CreditInterestVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -59,6 +62,9 @@ public class CreditInterestVoucherService {
             throw new IllegalArgumentException("Interest amount must be greater than zero");
         }
 
+        LocalDate voucherDate = request.getAsOfDate() != null ? request.getAsOfDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         ensureInterestIncome(tenantId, shopId);
         LedgerAccount debtors = requireAccount(tenantId, shopId, CODE_DEBTORS);
@@ -69,7 +75,7 @@ public class CreditInterestVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber("CI-" + request.getPostingId());
-        voucher.setVoucherDate(request.getAsOfDate() != null ? request.getAsOfDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("JOURNAL");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());

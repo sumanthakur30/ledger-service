@@ -36,7 +36,10 @@ class PurchaseDebitNoteVoucherServiceTest {
         voucherRepository = mock(LedgerVoucherRepository.class);
         accountRepository = mock(LedgerAccountRepository.class);
         service = new PurchaseDebitNoteVoucherService(
-                voucherRepository, accountRepository, mock(ChartOfAccountsService.class));
+                voucherRepository,
+                accountRepository,
+                mock(ChartOfAccountsService.class),
+                mock(PeriodLockService.class));
         threadLocal("currentTenantId").set(1L);
         threadLocal("currentShopId").set("SHOP-1");
         threadLocal("currentRole").set("SHOP_OWNER");

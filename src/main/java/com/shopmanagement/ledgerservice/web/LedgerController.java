@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.shopmanagement.ledgerservice.dto.AccountBookResponse;
+import com.shopmanagement.ledgerservice.dto.AccountingSettingsResponse;
 import com.shopmanagement.ledgerservice.dto.ApItcVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.AccountsDashboardResponse;
 import com.shopmanagement.ledgerservice.dto.BalanceSheetResponse;
@@ -36,10 +38,12 @@ import com.shopmanagement.ledgerservice.dto.SalesReturnVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.StockWriteOffVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.SupplierPaymentVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.TrialBalanceRow;
+import com.shopmanagement.ledgerservice.dto.UpdateAccountingSettingsRequest;
 import com.shopmanagement.ledgerservice.model.LedgerAccount;
 import com.shopmanagement.ledgerservice.model.LedgerVoucher;
 import com.shopmanagement.ledgerservice.model.LedgerVoucherLine;
 import com.shopmanagement.ledgerservice.service.AccountBookService;
+import com.shopmanagement.ledgerservice.service.AccountingSettingsService;
 import com.shopmanagement.ledgerservice.service.ApItcVoucherService;
 import com.shopmanagement.ledgerservice.service.AccountsDashboardService;
 import com.shopmanagement.ledgerservice.service.BankReconciliationService;
@@ -87,6 +91,7 @@ public class LedgerController {
     private final PeriodLockService periodLockService;
     private final BankReconciliationService bankReconciliationService;
     private final CashVsProfitService cashVsProfitService;
+    private final AccountingSettingsService accountingSettingsService;
 
     public LedgerController(
             ChartOfAccountsService chartOfAccountsService,
@@ -108,7 +113,8 @@ public class LedgerController {
             LabCcSettlementVoucherService labCcSettlementVoucherService,
             PeriodLockService periodLockService,
             BankReconciliationService bankReconciliationService,
-            CashVsProfitService cashVsProfitService) {
+            CashVsProfitService cashVsProfitService,
+            AccountingSettingsService accountingSettingsService) {
         this.chartOfAccountsService = chartOfAccountsService;
         this.voucherService = voucherService;
         this.salesInvoiceVoucherService = salesInvoiceVoucherService;
@@ -129,6 +135,7 @@ public class LedgerController {
         this.periodLockService = periodLockService;
         this.bankReconciliationService = bankReconciliationService;
         this.cashVsProfitService = cashVsProfitService;
+        this.accountingSettingsService = accountingSettingsService;
     }
 
     @GetMapping("/dashboard")
@@ -344,6 +351,31 @@ public class LedgerController {
         }
         LocalDate locked = periodLockService.setLockedThrough(LocalDate.parse(raw.trim()));
         return Map.of("lockedThrough", locked.toString());
+    }
+
+    /**
+     * Shop accounting settings: inventory valuation method (WAVG default / FIFO) and
+     * effective global account map (defaults ∪ overrides). Product/category overrides
+     * are stored in product-service.
+     */
+    @GetMapping("/settings/accounting")
+    public AccountingSettingsResponse getAccountingSettings() {
+        return accountingSettingsService.getSettings();
+    }
+
+    @PutMapping("/settings/accounting")
+    public AccountingSettingsResponse updateAccountingSettings(
+            @RequestBody UpdateAccountingSettingsRequest request) {
+        return accountingSettingsService.update(request);
+    }
+
+    /**
+     * Effective global account map only (for product-service and posting callers).
+     * Keys: inventory, cogs, sales, ar, ap, cash, bank, input/output GST, etc.
+     */
+    @GetMapping("/settings/account-map")
+    public Map<String, String> getEffectiveAccountMap() {
+        return accountingSettingsService.effectiveAccountMap();
     }
 
 }

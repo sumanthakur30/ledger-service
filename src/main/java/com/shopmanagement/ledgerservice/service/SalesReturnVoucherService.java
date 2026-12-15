@@ -31,14 +31,17 @@ public class SalesReturnVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public SalesReturnVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -61,6 +64,9 @@ public class SalesReturnVoucherService {
             throw new IllegalArgumentException("Return total must be greater than zero");
         }
 
+        LocalDate voucherDate = request.getReturnDate() != null ? request.getReturnDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         LedgerAccount debtors = requireAccount(tenantId, shopId, CODE_DEBTORS);
         LedgerAccount sales = requireAccount(tenantId, shopId, CODE_SALES);
@@ -70,7 +76,7 @@ public class SalesReturnVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber("CN-" + request.getSalesReturnId());
-        voucher.setVoucherDate(request.getReturnDate() != null ? request.getReturnDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("CREDIT_NOTE");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());

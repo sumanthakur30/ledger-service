@@ -36,14 +36,17 @@ public class ApItcVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public ApItcVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -74,6 +77,9 @@ public class ApItcVoucherService {
                     itc.totalCredit()));
         }
 
+        LocalDate voucherDate = request.getInvoiceDate() != null ? request.getInvoiceDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         LedgerAccount creditors = requireAccount(tenantId, shopId, CODE_CREDITORS);
 
@@ -86,7 +92,7 @@ public class ApItcVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber("APITC-" + request.getApInvoiceId());
-        voucher.setVoucherDate(request.getInvoiceDate() != null ? request.getInvoiceDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("JOURNAL");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());
