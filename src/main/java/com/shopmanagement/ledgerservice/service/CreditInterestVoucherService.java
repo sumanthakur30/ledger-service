@@ -87,7 +87,9 @@ public class CreditInterestVoucherService {
                         ? request.getNarration().trim()
                         : "Overdue credit interest" + party);
 
-        voucher.addLine(line(debtors.getId(), amount, 0, "Interest receivable" + party, 1));
+        LedgerVoucherLine arLine = line(debtors.getId(), amount, 0, "Interest receivable" + party, 1);
+        PartyLineSupport.tagCustomer(arLine, request.getCustomerId());
+        voucher.addLine(arLine);
         voucher.addLine(line(interest.getId(), 0, amount, "Interest income" + party, 2));
         voucher.setTotalDebit(amount);
         voucher.setTotalCredit(amount);

@@ -108,7 +108,9 @@ public class SalesReturnVoucherService {
         }
         lineNo = GstLedgerCodes.debitOutput(
                 voucher, code -> requireAccount(tenantId, shopId, code), gst, cn, lineNo);
-        voucher.addLine(line(debtors.getId(), 0, total, "AR reverse " + cn, lineNo++));
+        LedgerVoucherLine arReverse = line(debtors.getId(), 0, total, "AR reverse " + cn, lineNo++);
+        PartyLineSupport.tagCustomer(arReverse, request.getCustomerId());
+        voucher.addLine(arReverse);
         if (cogs > 0.009 && stock != null && cogsAccount != null) {
             voucher.addLine(line(stock.getId(), cogs, 0, "Stock restore " + cn, lineNo++));
             voucher.addLine(line(cogsAccount.getId(), 0, cogs, "COGS reverse " + cn, lineNo++));

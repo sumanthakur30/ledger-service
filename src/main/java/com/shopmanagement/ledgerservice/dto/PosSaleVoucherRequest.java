@@ -6,6 +6,8 @@ import java.time.LocalDate;
 public class PosSaleVoucherRequest {
     private Long orderId;
     private String orderNumber;
+    /** Customer id for party sub-ledger on AR (1100) portion only. */
+    private Long customerId;
     private LocalDate orderDate;
     private Double subtotalAmount;
     private Double discountAmount;
@@ -29,6 +31,8 @@ public class PosSaleVoucherRequest {
     public void setOrderId(Long orderId) { this.orderId = orderId; }
     public String getOrderNumber() { return orderNumber; }
     public void setOrderNumber(String orderNumber) { this.orderNumber = orderNumber; }
+    public Long getCustomerId() { return customerId; }
+    public void setCustomerId(Long customerId) { this.customerId = customerId; }
     public LocalDate getOrderDate() { return orderDate; }
     public void setOrderDate(LocalDate orderDate) { this.orderDate = orderDate; }
     public Double getSubtotalAmount() { return subtotalAmount; }

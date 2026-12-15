@@ -128,7 +128,9 @@ public class PosSaleVoucherService {
                     method + " " + orderLabel, lineNo++));
         }
         if (debtors != null && split.debtorsDebit() > 0.009) {
-            voucher.addLine(line(debtors.getId(), split.debtorsDebit(), 0, "AR " + orderLabel, lineNo++));
+            LedgerVoucherLine arLine = line(debtors.getId(), split.debtorsDebit(), 0, "AR " + orderLabel, lineNo++);
+            PartyLineSupport.tagCustomer(arLine, request.getCustomerId());
+            voucher.addLine(arLine);
         }
         if (salesCredit > 0.009) {
             voucher.addLine(line(sales.getId(), 0, salesCredit, "Sales " + orderLabel, lineNo++));

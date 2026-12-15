@@ -105,7 +105,9 @@ public class ApItcVoucherService {
 
         int lineNo = GstLedgerCodes.debitInput(
                 voucher, code -> requireAccount(tenantId, shopId, code), itc.split(), invNo, 1);
-        voucher.addLine(line(creditors.getId(), 0, itc.creditorsDelta(), "AP tax " + invNo, lineNo));
+        LedgerVoucherLine apTax = line(creditors.getId(), 0, itc.creditorsDelta(), "AP tax " + invNo, lineNo);
+        PartyLineSupport.tagSupplier(apTax, request.getSupplierId());
+        voucher.addLine(apTax);
         voucher.setTotalDebit(itc.totalDebit());
         voucher.setTotalCredit(itc.totalCredit());
         if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {

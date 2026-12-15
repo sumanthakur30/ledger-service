@@ -113,6 +113,7 @@ public class VoucherService {
             line.setCredit(round2(credit));
             line.setLineNarration(trimToNull(lineReq.getLineNarration()));
             line.setLineNo(lineNo++);
+            PartyLineSupport.tag(line, lineReq.getPartyId(), lineReq.getPartyType());
             voucher.addLine(line);
             debitTotal += line.getDebit();
             creditTotal += line.getCredit();

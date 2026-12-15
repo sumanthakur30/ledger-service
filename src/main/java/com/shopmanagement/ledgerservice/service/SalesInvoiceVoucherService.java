@@ -105,7 +105,9 @@ public class SalesInvoiceVoucherService {
                         : "Sales invoice " + invNo);
 
         int lineNo = 1;
-        voucher.addLine(line(debtors.getId(), total, 0, "AR " + invNo, lineNo++));
+        LedgerVoucherLine arLine = line(debtors.getId(), total, 0, "AR " + invNo, lineNo++);
+        PartyLineSupport.tagCustomer(arLine, request.getCustomerId());
+        voucher.addLine(arLine);
         if (salesCredit > 0.009) {
             voucher.addLine(line(sales.getId(), 0, salesCredit, "Sales " + invNo, lineNo++));
         }

@@ -115,7 +115,9 @@ public class GoodsReceiptVoucherService {
                         : "Goods receipt " + grnNo + freightNote);
 
         voucher.addLine(line(inventory.getId(), stock, 0, "Stock " + grnNo, 1));
-        voucher.addLine(line(ap.getId(), 0, creditors, "AP " + grnNo, 2));
+        LedgerVoucherLine apLine = line(ap.getId(), 0, creditors, "AP " + grnNo, 2);
+        PartyLineSupport.tagSupplier(apLine, request.getSupplierId());
+        voucher.addLine(apLine);
         voucher.setTotalDebit(stock);
         voucher.setTotalCredit(creditors);
         if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {

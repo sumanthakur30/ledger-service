@@ -7,6 +7,8 @@ public class SalesReturnVoucherRequest {
     private Long salesReturnId;
     private String returnNumber;
     private String creditNoteNumber;
+    /** Customer id for party sub-ledger on AR reverse (1100) line. */
+    private Long customerId;
     private Long invoiceId;
     private String invoiceNumber;
     private LocalDate returnDate;
@@ -29,6 +31,8 @@ public class SalesReturnVoucherRequest {
     public void setReturnNumber(String returnNumber) { this.returnNumber = returnNumber; }
     public String getCreditNoteNumber() { return creditNoteNumber; }
     public void setCreditNoteNumber(String creditNoteNumber) { this.creditNoteNumber = creditNoteNumber; }
+    public Long getCustomerId() { return customerId; }
+    public void setCustomerId(Long customerId) { this.customerId = customerId; }
     public Long getInvoiceId() { return invoiceId; }
     public void setInvoiceId(Long invoiceId) { this.invoiceId = invoiceId; }
     public String getInvoiceNumber() { return invoiceNumber; }

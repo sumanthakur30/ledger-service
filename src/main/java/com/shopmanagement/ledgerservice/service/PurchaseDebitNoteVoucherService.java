@@ -113,7 +113,9 @@ public class PurchaseDebitNoteVoucherService {
                         : "Purchase debit note " + dnNo);
 
         int lineNo = 1;
-        voucher.addLine(line(creditors.getId(), dn.creditorsDebit(), 0, "AP reverse " + dnNo, lineNo++));
+        LedgerVoucherLine apReverse = line(creditors.getId(), dn.creditorsDebit(), 0, "AP reverse " + dnNo, lineNo++);
+        PartyLineSupport.tagSupplier(apReverse, request.getSupplierId());
+        voucher.addLine(apReverse);
         lineNo = GstLedgerCodes.creditInput(
                 voucher, code -> requireAccount(tenantId, shopId, code), dn.split(), dnNo, lineNo);
         if (dn.stockCredit() > 0.009) {

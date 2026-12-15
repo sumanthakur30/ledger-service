@@ -47,6 +47,14 @@ public class LedgerVoucherLine {
     @Column(name = "reconciled_at")
     private java.time.LocalDateTime reconciledAt;
 
+    /** Upstream customer/supplier id when this line hits AR/AP control accounts. */
+    @Column(name = "party_id")
+    private Long partyId;
+
+    /** CUSTOMER or SUPPLIER — null when line is not party-tagged. */
+    @Column(name = "party_type", length = 20)
+    private String partyType;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public LedgerVoucher getVoucher() { return voucher; }
@@ -65,6 +73,10 @@ public class LedgerVoucherLine {
     public void setReconciled(Boolean reconciled) { this.reconciled = reconciled; }
     public java.time.LocalDateTime getReconciledAt() { return reconciledAt; }
     public void setReconciledAt(java.time.LocalDateTime reconciledAt) { this.reconciledAt = reconciledAt; }
+    public Long getPartyId() { return partyId; }
+    public void setPartyId(Long partyId) { this.partyId = partyId; }
+    public String getPartyType() { return partyType; }
+    public void setPartyType(String partyType) { this.partyType = partyType; }
 
     @JsonProperty("voucherId")
     public Long exposeVoucherId() {

@@ -10,6 +10,8 @@ public class PurchaseDebitNoteVoucherRequest {
     private Long purchaseReturnId;
     private String returnNumber;
     private String debitNoteNumber;
+    /** Supplier id for party sub-ledger on AP reverse (2000) line. */
+    private Long supplierId;
     private LocalDate returnDate;
     private Double stockAmount;
     private Double taxAmount;
@@ -27,6 +29,8 @@ public class PurchaseDebitNoteVoucherRequest {
     public void setReturnNumber(String returnNumber) { this.returnNumber = returnNumber; }
     public String getDebitNoteNumber() { return debitNoteNumber; }
     public void setDebitNoteNumber(String debitNoteNumber) { this.debitNoteNumber = debitNoteNumber; }
+    public Long getSupplierId() { return supplierId; }
+    public void setSupplierId(Long supplierId) { this.supplierId = supplierId; }
     public LocalDate getReturnDate() { return returnDate; }
     public void setReturnDate(LocalDate returnDate) { this.returnDate = returnDate; }
     public Double getStockAmount() { return stockAmount; }
