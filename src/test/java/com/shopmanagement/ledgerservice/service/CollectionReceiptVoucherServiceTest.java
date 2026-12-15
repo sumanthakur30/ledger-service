@@ -35,7 +35,10 @@ class CollectionReceiptVoucherServiceTest {
         voucherRepository = mock(LedgerVoucherRepository.class);
         accountRepository = mock(LedgerAccountRepository.class);
         service = new CollectionReceiptVoucherService(
-                voucherRepository, accountRepository, mock(ChartOfAccountsService.class));
+                voucherRepository,
+                accountRepository,
+                mock(ChartOfAccountsService.class),
+                mock(PeriodLockService.class));
         threadLocal("currentTenantId").set(1L);
         threadLocal("currentShopId").set("SHOP-1");
         threadLocal("currentRole").set("SHOP_OWNER");

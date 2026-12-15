@@ -37,14 +37,17 @@ public class CollectionReceiptVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public CollectionReceiptVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -84,6 +87,9 @@ public class CollectionReceiptVoucherService {
             throw new IllegalArgumentException("Collection amount must be greater than zero");
         }
 
+        LocalDate voucherDate = request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         String method = request.getPaymentMethod() != null
                 ? request.getPaymentMethod().trim().toUpperCase(Locale.ROOT)
@@ -100,7 +106,7 @@ public class CollectionReceiptVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber(receiptLabel);
-        voucher.setVoucherDate(request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("RECEIPT");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());

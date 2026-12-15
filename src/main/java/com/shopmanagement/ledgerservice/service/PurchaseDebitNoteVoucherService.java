@@ -37,14 +37,17 @@ public class PurchaseDebitNoteVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public PurchaseDebitNoteVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -81,6 +84,9 @@ public class PurchaseDebitNoteVoucherService {
                     dn.totalCredit()));
         }
 
+        LocalDate voucherDate = request.getReturnDate() != null ? request.getReturnDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         LedgerAccount creditors = requireAccount(tenantId, shopId, CODE_CREDITORS);
 
@@ -95,7 +101,7 @@ public class PurchaseDebitNoteVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber("PDN-" + request.getPurchaseReturnId());
-        voucher.setVoucherDate(request.getReturnDate() != null ? request.getReturnDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("DEBIT_NOTE");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());

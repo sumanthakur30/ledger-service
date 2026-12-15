@@ -38,14 +38,17 @@ public class GoodsReceiptVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public GoodsReceiptVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -82,6 +85,9 @@ public class GoodsReceiptVoucherService {
                     creditors));
         }
 
+        LocalDate voucherDate = request.getReceiptDate() != null ? request.getReceiptDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         LedgerAccount inventory = requireAccount(tenantId, shopId, CODE_STOCK);
         LedgerAccount ap = requireAccount(tenantId, shopId, CODE_CREDITORS);
@@ -95,7 +101,7 @@ public class GoodsReceiptVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber("GRN-" + request.getGoodsReceiptId());
-        voucher.setVoucherDate(request.getReceiptDate() != null ? request.getReceiptDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("PURCHASE");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());

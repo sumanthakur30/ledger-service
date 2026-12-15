@@ -31,14 +31,17 @@ public class SupplierPaymentVoucherService {
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
     private final ChartOfAccountsService chartOfAccountsService;
+    private final PeriodLockService periodLockService;
 
     public SupplierPaymentVoucherService(
             LedgerVoucherRepository voucherRepository,
             LedgerAccountRepository accountRepository,
-            ChartOfAccountsService chartOfAccountsService) {
+            ChartOfAccountsService chartOfAccountsService,
+            PeriodLockService periodLockService) {
         this.voucherRepository = voucherRepository;
         this.accountRepository = accountRepository;
         this.chartOfAccountsService = chartOfAccountsService;
+        this.periodLockService = periodLockService;
     }
 
     @Transactional
@@ -61,6 +64,9 @@ public class SupplierPaymentVoucherService {
             throw new IllegalArgumentException("Payment amount must be greater than zero");
         }
 
+        LocalDate voucherDate = request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now();
+        periodLockService.assertOpen(voucherDate);
+
         chartOfAccountsService.seedDefaults();
         String method = request.getPaymentMethod() != null
                 ? request.getPaymentMethod().trim().toUpperCase(Locale.ROOT)
@@ -79,7 +85,7 @@ public class SupplierPaymentVoucherService {
         voucher.setShopId(shopId);
         voucher.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
         voucher.setVoucherNumber(voucherNo);
-        voucher.setVoucherDate(request.getPaymentDate() != null ? request.getPaymentDate() : LocalDate.now());
+        voucher.setVoucherDate(voucherDate);
         voucher.setVoucherType("PAYMENT");
         voucher.setStatus("POSTED");
         voucher.setPostedAt(LocalDateTime.now());
