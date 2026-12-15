@@ -1,5 +1,6 @@
 package com.shopmanagement.ledgerservice.model;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -46,6 +47,19 @@ public class ShopFiscalYear {
     @Column(name = "close_voucher_id")
     private Long closeVoucherId;
 
+    /** Go-live / opening OB voucher (source OPENING_BALANCE), distinct from year-end close. */
+    @Column(name = "opening_voucher_id")
+    private Long openingVoucherId;
+
+    @Column(name = "opening_total_debit", precision = 14, scale = 2)
+    private BigDecimal openingTotalDebit;
+
+    @Column(name = "opening_total_credit", precision = 14, scale = 2)
+    private BigDecimal openingTotalCredit;
+
+    @Column(name = "opening_posted_at")
+    private LocalDateTime openingPostedAt;
+
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
 
@@ -82,6 +96,14 @@ public class ShopFiscalYear {
     public void setOpeningTransferred(Boolean openingTransferred) { this.openingTransferred = openingTransferred; }
     public Long getCloseVoucherId() { return closeVoucherId; }
     public void setCloseVoucherId(Long closeVoucherId) { this.closeVoucherId = closeVoucherId; }
+    public Long getOpeningVoucherId() { return openingVoucherId; }
+    public void setOpeningVoucherId(Long openingVoucherId) { this.openingVoucherId = openingVoucherId; }
+    public BigDecimal getOpeningTotalDebit() { return openingTotalDebit; }
+    public void setOpeningTotalDebit(BigDecimal openingTotalDebit) { this.openingTotalDebit = openingTotalDebit; }
+    public BigDecimal getOpeningTotalCredit() { return openingTotalCredit; }
+    public void setOpeningTotalCredit(BigDecimal openingTotalCredit) { this.openingTotalCredit = openingTotalCredit; }
+    public LocalDateTime getOpeningPostedAt() { return openingPostedAt; }
+    public void setOpeningPostedAt(LocalDateTime openingPostedAt) { this.openingPostedAt = openingPostedAt; }
     public LocalDateTime getClosedAt() { return closedAt; }
     public void setClosedAt(LocalDateTime closedAt) { this.closedAt = closedAt; }
     public String getClosedBy() { return closedBy; }

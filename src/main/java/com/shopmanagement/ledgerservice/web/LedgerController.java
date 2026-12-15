@@ -22,7 +22,10 @@ import com.shopmanagement.ledgerservice.dto.AccountingSettingsResponse;
 import com.shopmanagement.ledgerservice.dto.ApItcVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.AccountsDashboardResponse;
 import com.shopmanagement.ledgerservice.dto.BalanceSheetResponse;
+import com.shopmanagement.ledgerservice.dto.BooksReconcileResponse;
+import com.shopmanagement.ledgerservice.dto.CashFlowResponse;
 import com.shopmanagement.ledgerservice.dto.CashVsProfitResponse;
+import com.shopmanagement.ledgerservice.dto.DayBookResponse;
 import com.shopmanagement.ledgerservice.dto.CollectionReceiptVoucherRequest;
 import com.shopmanagement.ledgerservice.dto.CreateAccountRequest;
 import com.shopmanagement.ledgerservice.dto.CreateVoucherRequest;
@@ -51,8 +54,11 @@ import com.shopmanagement.ledgerservice.service.AccountingSettingsService;
 import com.shopmanagement.ledgerservice.service.ApItcVoucherService;
 import com.shopmanagement.ledgerservice.service.AccountsDashboardService;
 import com.shopmanagement.ledgerservice.service.BankReconciliationService;
+import com.shopmanagement.ledgerservice.service.BooksReconcileService;
+import com.shopmanagement.ledgerservice.service.CashFlowService;
 import com.shopmanagement.ledgerservice.service.CashVsProfitService;
 import com.shopmanagement.ledgerservice.service.ChartOfAccountsService;
+import com.shopmanagement.ledgerservice.service.DayBookService;
 import com.shopmanagement.ledgerservice.service.CollectionReceiptVoucherService;
 import com.shopmanagement.ledgerservice.service.CreditInterestVoucherService;
 import com.shopmanagement.ledgerservice.service.FinalAccountsService;
@@ -96,6 +102,9 @@ public class LedgerController {
     private final PeriodLockService periodLockService;
     private final BankReconciliationService bankReconciliationService;
     private final CashVsProfitService cashVsProfitService;
+    private final CashFlowService cashFlowService;
+    private final DayBookService dayBookService;
+    private final BooksReconcileService booksReconcileService;
     private final AccountingSettingsService accountingSettingsService;
     private final PartySubLedgerService partySubLedgerService;
 
@@ -120,6 +129,9 @@ public class LedgerController {
             PeriodLockService periodLockService,
             BankReconciliationService bankReconciliationService,
             CashVsProfitService cashVsProfitService,
+            CashFlowService cashFlowService,
+            DayBookService dayBookService,
+            BooksReconcileService booksReconcileService,
             AccountingSettingsService accountingSettingsService,
             PartySubLedgerService partySubLedgerService) {
         this.chartOfAccountsService = chartOfAccountsService;
@@ -142,6 +154,9 @@ public class LedgerController {
         this.periodLockService = periodLockService;
         this.bankReconciliationService = bankReconciliationService;
         this.cashVsProfitService = cashVsProfitService;
+        this.cashFlowService = cashFlowService;
+        this.dayBookService = dayBookService;
+        this.booksReconcileService = booksReconcileService;
         this.accountingSettingsService = accountingSettingsService;
         this.partySubLedgerService = partySubLedgerService;
     }
@@ -316,6 +331,38 @@ public class LedgerController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return cashVsProfitService.cashVsProfit(from, to);
+    }
+
+    /**
+     * Indirect cash-flow bridge (profit ± ΔAR/AP/stock) vs actual cash/bank movement.
+     * unexplainedDifference is surfaced — never auto-plugged.
+     */
+    @GetMapping("/reports/cash-flow")
+    public CashFlowResponse cashFlow(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return cashFlowService.cashFlow(from, to);
+    }
+
+    /** Day book — all POSTED vouchers for a single calendar day. */
+    @GetMapping("/reports/day-book")
+    public DayBookResponse dayBook(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return dayBookService.dayBook(date);
+    }
+
+    /**
+     * Books reconcile: party AR/AP vs 1100/2000, inventory vs 1200 (optional external),
+     * cash/bank vs optional statement balances. Differences only — no silent plug.
+     */
+    @GetMapping("/reports/reconcile")
+    public BooksReconcileResponse booksReconcile(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf,
+            @RequestParam(required = false) Double inventoryValuation,
+            @RequestParam(required = false) Double cashStatementBalance,
+            @RequestParam(required = false) Double bankStatementBalance) {
+        return booksReconcileService.reconcile(
+                asOf, inventoryValuation, cashStatementBalance, bankStatementBalance);
     }
 
     /** Final accounts — Balance sheet as of date (TB + current-year P&amp;L equity plug). */

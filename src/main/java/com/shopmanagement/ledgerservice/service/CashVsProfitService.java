@@ -12,13 +12,15 @@ import com.shopmanagement.ledgerservice.dto.ProfitAndLossResponse;
 /**
  * Paired cash movement (Cash 1000 + Bank 1010) vs accrual P&amp;L net profit.
  * Does not invent a second P&amp;L engine — reuses FinalAccounts + cash book.
+ * Difference is surfaced; never auto-plugged into books.
  */
 @Service
 public class CashVsProfitService {
 
     private static final String NOTE =
             "Cash ≠ Profit. Cash movement sums debits/credits on Cash (1000) and Bank (1010). "
-                    + "Accrual net profit is from posted INCOME − EXPENSE (includes credit sales, unpaid expenses, stock).";
+                    + "Accrual net profit is from posted INCOME − EXPENSE (credit sales, unpaid expenses, stock). "
+                    + "difference = netCashMovement − accrualNetProfit; investigate via Cash Flow / Day Book — do not silent-plug.";
 
     private final AccountBookService accountBookService;
     private final FinalAccountsService finalAccountsService;
@@ -47,15 +49,21 @@ public class CashVsProfitService {
         double cashIn = round2(cash.periodDebit() + bank.periodDebit());
         double cashOut = round2(cash.periodCredit() + bank.periodCredit());
         double netCash = round2(cashIn - cashOut);
+        double opening = round2(cash.openingBalance() + bank.openingBalance());
+        double closing = round2(cash.closingBalance() + bank.closingBalance());
 
         ProfitAndLossResponse pnl = finalAccountsService.profitAndLoss(fromDate, toDate);
+        double difference = round2(netCash - pnl.netProfit());
         return new CashVsProfitResponse(
                 fromDate,
                 toDate,
+                opening,
                 cashIn,
                 cashOut,
                 netCash,
+                closing,
                 pnl.netProfit(),
+                difference,
                 NOTE);
     }
 
