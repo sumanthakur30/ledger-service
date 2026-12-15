@@ -18,15 +18,19 @@ import com.shopmanagement.ledgerservice.repository.LedgerVoucherRepository;
 
 /**
  * Maps trade sales returns to posted credit-note journals:
- * Dr Sales (4000) + Dr Output GST; Cr Debtors (1100).
+ * Dr Sales (4000) + Dr Output GST; Cr Debtors (1100);
+ * optional Dr Stock (1200) / Cr COGS (5300) when cogsAmount &gt; 0 (mirror of sale COGS).
  * When tax split is unknown, the tax portion posts to GST Payable 2100.
+ * Idempotent by {@code source_type=SALES_RETURN} + sales return id.
  */
 @Service
 public class SalesReturnVoucherService {
 
     public static final String SOURCE_SALES_RETURN = "SALES_RETURN";
     public static final String CODE_DEBTORS = "1100";
+    public static final String CODE_STOCK = "1200";
     public static final String CODE_SALES = "4000";
+    public static final String CODE_COGS = "5300";
 
     private final LedgerVoucherRepository voucherRepository;
     private final LedgerAccountRepository accountRepository;
@@ -63,6 +67,7 @@ public class SalesReturnVoucherService {
         if (total <= 0) {
             throw new IllegalArgumentException("Return total must be greater than zero");
         }
+        double cogs = round2(Math.max(0, safe(request.getCogsAmount())));
 
         LocalDate voucherDate = request.getReturnDate() != null ? request.getReturnDate() : LocalDate.now();
         periodLockService.assertOpen(voucherDate);
@@ -70,6 +75,8 @@ public class SalesReturnVoucherService {
         chartOfAccountsService.seedDefaults();
         LedgerAccount debtors = requireAccount(tenantId, shopId, CODE_DEBTORS);
         LedgerAccount sales = requireAccount(tenantId, shopId, CODE_SALES);
+        LedgerAccount stock = cogs > 0.009 ? requireAccount(tenantId, shopId, CODE_STOCK) : null;
+        LedgerAccount cogsAccount = cogs > 0.009 ? requireAccount(tenantId, shopId, CODE_COGS) : null;
 
         LedgerVoucher voucher = new LedgerVoucher();
         voucher.setTenantId(tenantId);
@@ -101,9 +108,15 @@ public class SalesReturnVoucherService {
         }
         lineNo = GstLedgerCodes.debitOutput(
                 voucher, code -> requireAccount(tenantId, shopId, code), gst, cn, lineNo);
-        voucher.addLine(line(debtors.getId(), 0, total, "AR reverse " + cn, lineNo));
-        voucher.setTotalDebit(total);
-        voucher.setTotalCredit(total);
+        voucher.addLine(line(debtors.getId(), 0, total, "AR reverse " + cn, lineNo++));
+        if (cogs > 0.009 && stock != null && cogsAccount != null) {
+            voucher.addLine(line(stock.getId(), cogs, 0, "Stock restore " + cn, lineNo++));
+            voucher.addLine(line(cogsAccount.getId(), 0, cogs, "COGS reverse " + cn, lineNo++));
+        }
+        double totalDebit = round2(total + cogs);
+        double totalCredit = round2(total + cogs);
+        voucher.setTotalDebit(totalDebit);
+        voucher.setTotalCredit(totalCredit);
         if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {
             throw new IllegalArgumentException(String.format(
                     Locale.ROOT,

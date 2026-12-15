@@ -15,6 +15,11 @@ public class SalesReturnVoucherRequest {
     private Double cgstAmount;
     private Double sgstAmount;
     private Double igstAmount;
+    /**
+     * Optional COGS of returned goods (mirror of sale cogsAmount) → Dr Stock (1200) / Cr COGS (5300).
+     * When omitted or zero, only AR/sales/GST reverse posts.
+     */
+    private Double cogsAmount;
     private String narration;
     private Long branchId;
 
@@ -40,6 +45,8 @@ public class SalesReturnVoucherRequest {
     public void setSgstAmount(Double sgstAmount) { this.sgstAmount = sgstAmount; }
     public Double getIgstAmount() { return igstAmount; }
     public void setIgstAmount(Double igstAmount) { this.igstAmount = igstAmount; }
+    public Double getCogsAmount() { return cogsAmount; }
+    public void setCogsAmount(Double cogsAmount) { this.cogsAmount = cogsAmount; }
     public String getNarration() { return narration; }
     public void setNarration(String narration) { this.narration = narration; }
     public Long getBranchId() { return branchId; }

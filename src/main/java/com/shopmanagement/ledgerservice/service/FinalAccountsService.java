@@ -25,8 +25,8 @@ public class FinalAccountsService {
 
     private static final String NOTE_PNL =
             "GL operating P&L from INCOME/EXPENSE accounts. COGS (5300) posts on wholesale invoices and POS bills when "
-                    + "batch cost is known. Purchases still capitalize to Stock (1200) at GRN; stock Δ memo remains "
-                    + "for trading context.";
+                    + "batch cost is known; sales returns reverse COGS/stock when cogsAmount is provided. "
+                    + "Purchases still capitalize to Stock (1200) at GRN; stock Δ memo remains for trading context.";
     private static final String NOTE_BS =
             "Balances from trial balance as of date. Current-year P&L (shop financial year, default Apr–Mar) "
                     + "is plugged into equity so the sheet can balance. Closed years use retained earnings (3100).";
