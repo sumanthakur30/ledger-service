@@ -247,6 +247,10 @@ public class FiscalYearService {
                 year.getStatus(),
                 Boolean.TRUE.equals(year.getOpeningTransferred()),
                 year.getCloseVoucherId(),
+                year.getOpeningVoucherId(),
+                year.getOpeningTotalDebit(),
+                year.getOpeningTotalCredit(),
+                year.getOpeningPostedAt(),
                 year.getClosedAt(),
                 year.getClosedBy());
     }
@@ -258,6 +262,7 @@ public class FiscalYearService {
             case "PAYMENT" -> "PY";
             case "RECEIPT" -> "RC";
             case "YEAR_END" -> "YE";
+            case "OPENING" -> "OB";
             default -> voucherType.length() <= 3 ? voucherType : voucherType.substring(0, 3);
         };
     }
