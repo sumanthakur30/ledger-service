@@ -42,7 +42,7 @@ public class ExpenseEntry {
     @Column(nullable = false, length = 3)
     private String currency = "INR";
 
-    @Column(name = "payment_mode", nullable = false, length = 20)
+    @Column(name = "payment_mode", nullable = false, length = 30)
     private String paymentMode;
 
     @Column(name = "cash_account_code", length = 40)
@@ -56,6 +56,27 @@ public class ExpenseEntry {
 
     @Column(length = 500)
     private String narration;
+
+    @Column(length = 120)
+    private String subcategory;
+
+    @Column(name = "reference_no", length = 80)
+    private String referenceNo;
+
+    @Column(name = "bill_no", length = 80)
+    private String billNo;
+
+    @Column(length = 500)
+    private String notes;
+
+    @Column(name = "cheque_no", length = 40)
+    private String chequeNo;
+
+    @Column(name = "cheque_date")
+    private LocalDate chequeDate;
+
+    @Column(name = "void_reason", length = 500)
+    private String voidReason;
 
     @Column(nullable = false, length = 20)
     private String status = "DRAFT";
@@ -131,6 +152,20 @@ public class ExpenseEntry {
     public void setVendorPartyId(Long vendorPartyId) { this.vendorPartyId = vendorPartyId; }
     public String getNarration() { return narration; }
     public void setNarration(String narration) { this.narration = narration; }
+    public String getSubcategory() { return subcategory; }
+    public void setSubcategory(String subcategory) { this.subcategory = subcategory; }
+    public String getReferenceNo() { return referenceNo; }
+    public void setReferenceNo(String referenceNo) { this.referenceNo = referenceNo; }
+    public String getBillNo() { return billNo; }
+    public void setBillNo(String billNo) { this.billNo = billNo; }
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
+    public String getChequeNo() { return chequeNo; }
+    public void setChequeNo(String chequeNo) { this.chequeNo = chequeNo; }
+    public LocalDate getChequeDate() { return chequeDate; }
+    public void setChequeDate(LocalDate chequeDate) { this.chequeDate = chequeDate; }
+    public String getVoidReason() { return voidReason; }
+    public void setVoidReason(String voidReason) { this.voidReason = voidReason; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public String getRequestedBy() { return requestedBy; }

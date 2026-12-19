@@ -15,6 +15,12 @@ public class ExpenseEntryRequest {
     private String narration;
     private String attachmentUri;
     private Long branchId;
+    private String subcategory;
+    private String referenceNo;
+    private String billNo;
+    private String notes;
+    private String chequeNo;
+    private LocalDate chequeDate;
 
     public LocalDate getEntryDate() { return entryDate; }
     public void setEntryDate(LocalDate entryDate) { this.entryDate = entryDate; }
@@ -38,4 +44,16 @@ public class ExpenseEntryRequest {
     public void setAttachmentUri(String attachmentUri) { this.attachmentUri = attachmentUri; }
     public Long getBranchId() { return branchId; }
     public void setBranchId(Long branchId) { this.branchId = branchId; }
+    public String getSubcategory() { return subcategory; }
+    public void setSubcategory(String subcategory) { this.subcategory = subcategory; }
+    public String getReferenceNo() { return referenceNo; }
+    public void setReferenceNo(String referenceNo) { this.referenceNo = referenceNo; }
+    public String getBillNo() { return billNo; }
+    public void setBillNo(String billNo) { this.billNo = billNo; }
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
+    public String getChequeNo() { return chequeNo; }
+    public void setChequeNo(String chequeNo) { this.chequeNo = chequeNo; }
+    public LocalDate getChequeDate() { return chequeDate; }
+    public void setChequeDate(LocalDate chequeDate) { this.chequeDate = chequeDate; }
 }

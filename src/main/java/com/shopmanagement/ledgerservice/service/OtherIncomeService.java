@@ -4,8 +4,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -17,7 +19,6 @@ import com.shopmanagement.ledgerservice.dto.OtherIncomeRequest;
 import com.shopmanagement.ledgerservice.model.IncomeType;
 import com.shopmanagement.ledgerservice.model.LedgerAccount;
 import com.shopmanagement.ledgerservice.model.LedgerVoucher;
-import com.shopmanagement.ledgerservice.model.LedgerVoucherLine;
 import com.shopmanagement.ledgerservice.model.OtherIncomeEntry;
 import com.shopmanagement.ledgerservice.repository.IncomeTypeRepository;
 import com.shopmanagement.ledgerservice.repository.LedgerAccountRepository;
@@ -30,12 +31,15 @@ public class OtherIncomeService {
 
     public static final String SOURCE_OTHER_INCOME = "OTHER_INCOME";
     public static final String SOURCE_OTHER_INCOME_VOID = "OTHER_INCOME_VOID";
+    public static final String SOURCE_OTHER_INCOME_REVISE = "OTHER_INCOME_REVISE";
+    public static final String SOURCE_OTHER_INCOME_REPOST = "OTHER_INCOME_REPOST";
     public static final String CODE_CASH = "1000";
     public static final String CODE_BANK = "1010";
     public static final String CODE_DEBTORS = "1100";
 
     private static final Set<String> EDITABLE = Set.of("DRAFT", "PENDING_APPROVAL", "APPROVED");
     private static final Set<String> POSTABLE = Set.of("DRAFT", "APPROVED", "PENDING_APPROVAL");
+    private static final Set<String> SALES_TYPES = Set.of("SALES", "POS", "INVOICE");
 
     private final OtherIncomeEntryRepository entryRepository;
     private final IncomeTypeRepository incomeTypeRepository;
@@ -44,6 +48,8 @@ public class OtherIncomeService {
     private final ChartOfAccountsService chartOfAccountsService;
     private final PeriodLockService periodLockService;
     private final ExpenseModuleProperties properties;
+    private final CashClosingGuard cashClosingGuard;
+    private final CashbookAuditService auditService;
 
     public OtherIncomeService(
             OtherIncomeEntryRepository entryRepository,
@@ -52,7 +58,9 @@ public class OtherIncomeService {
             LedgerVoucherRepository voucherRepository,
             ChartOfAccountsService chartOfAccountsService,
             PeriodLockService periodLockService,
-            ExpenseModuleProperties properties) {
+            ExpenseModuleProperties properties,
+            CashClosingGuard cashClosingGuard,
+            CashbookAuditService auditService) {
         this.entryRepository = entryRepository;
         this.incomeTypeRepository = incomeTypeRepository;
         this.accountRepository = accountRepository;
@@ -60,6 +68,8 @@ public class OtherIncomeService {
         this.chartOfAccountsService = chartOfAccountsService;
         this.periodLockService = periodLockService;
         this.properties = properties;
+        this.cashClosingGuard = cashClosingGuard;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -93,6 +103,8 @@ public class OtherIncomeService {
         Long tenantId = FinanceAccess.requireTenantId();
         String shopId = FinanceAccess.requireShopId();
         IncomeType type = validateAndResolveType(request, tenantId, shopId);
+        LocalDate date = request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now();
+        cashClosingGuard.assertOpen(date);
 
         OtherIncomeEntry entry = new OtherIncomeEntry();
         entry.setTenantId(tenantId);
@@ -101,7 +113,9 @@ public class OtherIncomeService {
         applyRequest(entry, request, type);
         entry.setStatus("DRAFT");
         entry.setSourceType(SOURCE_OTHER_INCOME);
-        return entryRepository.save(entry);
+        OtherIncomeEntry saved = entryRepository.save(entry);
+        auditService.record("OTHER_INCOME", saved.getId(), "CREATE", null, snapshot(saved), null);
+        return saved;
     }
 
     @Transactional
@@ -109,14 +123,27 @@ public class OtherIncomeService {
         assertEnabled();
         FinanceAccess.requireFinanceAccess();
         OtherIncomeEntry entry = get(id);
-        if (!EDITABLE.contains(normalize(entry.getStatus()))) {
-            throw new IllegalArgumentException("Only DRAFT/PENDING/APPROVED other income can be edited");
+        String status = normalize(entry.getStatus());
+        if ("VOID".equals(status)) {
+            throw new IllegalArgumentException("Voided other income cannot be edited");
         }
         Long tenantId = FinanceAccess.requireTenantId();
         String shopId = FinanceAccess.requireShopId();
         IncomeType type = validateAndResolveType(request, tenantId, shopId);
+        Map<String, Object> before = snapshot(entry);
+        if ("POSTED".equals(status)) {
+            return revisePosted(entry, request, type, tenantId, shopId, before);
+        }
+        if (!EDITABLE.contains(status)) {
+            throw new IllegalArgumentException("Only DRAFT/PENDING/APPROVED/POSTED other income can be edited");
+        }
+        LocalDate newDate = request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now();
+        cashClosingGuard.assertOpen(entry.getEntryDate());
+        cashClosingGuard.assertOpen(newDate);
         applyRequest(entry, request, type);
-        return entryRepository.save(entry);
+        OtherIncomeEntry saved = entryRepository.save(entry);
+        auditService.record("OTHER_INCOME", saved.getId(), "EDIT", before, snapshot(saved), null);
+        return saved;
     }
 
     @Transactional
@@ -145,52 +172,22 @@ public class OtherIncomeService {
         }
 
         periodLockService.assertOpen(entry.getEntryDate());
-        chartOfAccountsService.seedDefaults();
-
-        LedgerAccount incomeAccount = accountRepository
-                .findByIdAndTenantIdAndShopId(entry.getLedgerAccountId(), tenantId, shopId)
-                .orElseThrow(() -> new IllegalArgumentException("Income ledger account missing"));
-        double amount = round2(entry.getAmount().doubleValue());
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Amount must be greater than zero");
-        }
-
-        String mode = normalize(entry.getPaymentMode());
-        String debitCode = resolveDebitAccountCode(mode, entry.getCashAccountCode());
-        LedgerAccount debitAccount = requireAccount(tenantId, shopId, debitCode);
-        String voucherType = "AR".equals(mode) ? "JOURNAL" : "RECEIPT";
-
-        LedgerVoucher voucher = new LedgerVoucher();
-        voucher.setTenantId(tenantId);
-        voucher.setShopId(shopId);
-        voucher.setBranchId(TrialBalanceMath.normalize(entry.getBranchId()));
-        voucher.setVoucherNumber("OI-" + entry.getId());
-        voucher.setVoucherDate(entry.getEntryDate());
-        voucher.setVoucherType(voucherType);
-        voucher.setStatus("POSTED");
-        voucher.setPostedAt(LocalDateTime.now());
-        voucher.setSourceType(SOURCE_OTHER_INCOME);
-        voucher.setSourceId(entry.getId());
-        String narr = !blank(entry.getNarration())
-                ? entry.getNarration()
-                : "Other income " + entry.getIncomeTypeCode()
-                        + (blank(entry.getPayerName()) ? "" : " — " + entry.getPayerName());
-        voucher.setNarration(narr);
-        voucher.addLine(line(debitAccount.getId(), amount, 0, mode + " " + debitCode, 1));
-        voucher.addLine(line(incomeAccount.getId(), 0, amount, entry.getIncomeTypeCode(), 2));
-        voucher.setTotalDebit(amount);
-        voucher.setTotalCredit(amount);
-        if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {
-            throw new IllegalArgumentException("Other income voucher not balanced");
-        }
-        LedgerVoucher saved = voucherRepository.save(voucher);
-        entry.setVoucherId(saved.getId());
+        cashClosingGuard.assertOpen(entry.getEntryDate());
+        LedgerVoucher savedVoucher = postVoucher(entry, tenantId, shopId, SOURCE_OTHER_INCOME, "OI-" + entry.getId());
+        entry.setVoucherId(savedVoucher.getId());
         entry.setStatus("POSTED");
-        return entryRepository.save(entry);
+        OtherIncomeEntry saved = entryRepository.save(entry);
+        auditService.record("OTHER_INCOME", saved.getId(), "POST", null, snapshot(saved), null);
+        return saved;
     }
 
     @Transactional
     public OtherIncomeEntry voidEntry(Long id) {
+        return voidEntry(id, null);
+    }
+
+    @Transactional
+    public OtherIncomeEntry voidEntry(Long id, String reason) {
         assertEnabled();
         FinanceAccess.requireFinanceAccess();
         Long tenantId = FinanceAccess.requireTenantId();
@@ -199,48 +196,120 @@ public class OtherIncomeService {
         if ("VOID".equalsIgnoreCase(entry.getStatus())) {
             return entry;
         }
+        Map<String, Object> before = snapshot(entry);
+        cashClosingGuard.assertOpen(entry.getEntryDate());
         if (!"POSTED".equalsIgnoreCase(entry.getStatus())) {
             entry.setStatus("VOID");
-            return entryRepository.save(entry);
-        }
-
-        Optional<LedgerVoucher> existingVoid = voucherRepository.findDetailedBySource(
-                tenantId, shopId, SOURCE_OTHER_INCOME_VOID, entry.getId());
-        if (existingVoid.isPresent()) {
-            entry.setStatus("VOID");
-            return entryRepository.save(entry);
+            entry.setVoidReason(trimToNull(reason));
+            OtherIncomeEntry saved = entryRepository.save(entry);
+            auditService.record("OTHER_INCOME", saved.getId(), "VOID", before, snapshot(saved), reason);
+            return saved;
         }
 
         LedgerVoucher original = voucherRepository
                 .findDetailedByIdAndTenantIdAndShopId(entry.getVoucherId(), tenantId, shopId)
                 .orElseThrow(() -> new IllegalArgumentException("Posted voucher not found"));
+        CashbookPostingSupport.assertNotReconciled(original);
         periodLockService.assertOpen(LocalDate.now());
+        periodLockService.assertOpen(entry.getEntryDate());
 
-        LedgerVoucher reverse = new LedgerVoucher();
-        reverse.setTenantId(tenantId);
-        reverse.setShopId(shopId);
-        reverse.setBranchId(original.getBranchId());
-        reverse.setVoucherNumber("OI-VOID-" + entry.getId());
-        reverse.setVoucherDate(LocalDate.now());
-        reverse.setVoucherType("JOURNAL");
-        reverse.setStatus("POSTED");
-        reverse.setPostedAt(LocalDateTime.now());
-        reverse.setSourceType(SOURCE_OTHER_INCOME_VOID);
-        reverse.setSourceId(entry.getId());
-        reverse.setNarration("Void other income #" + entry.getId() + " (reverses " + original.getVoucherNumber() + ")");
-        int lineNo = 1;
-        double debit = 0;
-        double credit = 0;
-        for (LedgerVoucherLine ol : original.getLines()) {
-            reverse.addLine(line(ol.getAccountId(), safe(ol.getCredit()), safe(ol.getDebit()), "Reversal", lineNo++));
-            debit += safe(ol.getCredit());
-            credit += safe(ol.getDebit());
+        Optional<LedgerVoucher> existingVoid = voucherRepository.findDetailedBySource(
+                tenantId, shopId, SOURCE_OTHER_INCOME_VOID, entry.getId());
+        if (existingVoid.isEmpty()) {
+            voucherRepository.save(CashbookPostingSupport.reverse(
+                    original,
+                    tenantId,
+                    shopId,
+                    CashbookPostingSupport.uniqueNumber("OI-VOID-", entry.getId()),
+                    SOURCE_OTHER_INCOME_VOID,
+                    entry.getId(),
+                    "Void other income #" + entry.getId() + " (reverses " + original.getVoucherNumber() + ")"));
         }
-        reverse.setTotalDebit(round2(debit));
-        reverse.setTotalCredit(round2(credit));
-        voucherRepository.save(reverse);
         entry.setStatus("VOID");
-        return entryRepository.save(entry);
+        entry.setVoidReason(trimToNull(reason));
+        OtherIncomeEntry saved = entryRepository.save(entry);
+        auditService.record("OTHER_INCOME", saved.getId(), "VOID", before, snapshot(saved), reason);
+        return saved;
+    }
+
+    private OtherIncomeEntry revisePosted(
+            OtherIncomeEntry entry,
+            OtherIncomeRequest request,
+            IncomeType type,
+            Long tenantId,
+            String shopId,
+            Map<String, Object> before) {
+        LocalDate newDate = request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now();
+        cashClosingGuard.assertOpen(entry.getEntryDate());
+        cashClosingGuard.assertOpen(newDate);
+        periodLockService.assertOpen(entry.getEntryDate());
+        periodLockService.assertOpen(newDate);
+        LedgerVoucher original = voucherRepository
+                .findDetailedByIdAndTenantIdAndShopId(entry.getVoucherId(), tenantId, shopId)
+                .orElseThrow(() -> new IllegalArgumentException("Posted voucher not found"));
+        CashbookPostingSupport.assertNotReconciled(original);
+        voucherRepository.save(CashbookPostingSupport.reverse(
+                original,
+                tenantId,
+                shopId,
+                CashbookPostingSupport.uniqueNumber("OI-REV-", entry.getId()),
+                SOURCE_OTHER_INCOME_REVISE,
+                entry.getId(),
+                "Revise other income #" + entry.getId() + " (reverses " + original.getVoucherNumber() + ")"));
+        applyRequest(entry, request, type);
+        LedgerVoucher reposted = postVoucher(
+                entry,
+                tenantId,
+                shopId,
+                SOURCE_OTHER_INCOME_REPOST,
+                CashbookPostingSupport.uniqueNumber("OI-", entry.getId()));
+        entry.setVoucherId(reposted.getId());
+        entry.setStatus("POSTED");
+        OtherIncomeEntry saved = entryRepository.save(entry);
+        auditService.record("OTHER_INCOME", saved.getId(), "EDIT", before, snapshot(saved), "Posted reverse and repost");
+        return saved;
+    }
+
+    private LedgerVoucher postVoucher(
+            OtherIncomeEntry entry, Long tenantId, String shopId, String sourceType, String voucherNumber) {
+        chartOfAccountsService.seedDefaults();
+        LedgerAccount incomeAccount = accountRepository
+                .findByIdAndTenantIdAndShopId(entry.getLedgerAccountId(), tenantId, shopId)
+                .orElseThrow(() -> new IllegalArgumentException("Income ledger account missing"));
+        double amount = CashbookPostingSupport.round2(entry.getAmount().doubleValue());
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Amount must be greater than zero");
+        }
+
+        String mode = normalize(entry.getPaymentMode());
+        String debitCode = CashbookPaymentModes.incomeDebitAccount(mode, entry.getCashAccountCode());
+        LedgerAccount debitAccount = requireAccount(tenantId, shopId, debitCode);
+        String voucherType = CashbookPaymentModes.isReceivableIncome(mode) ? "JOURNAL" : "RECEIPT";
+
+        LedgerVoucher voucher = new LedgerVoucher();
+        voucher.setTenantId(tenantId);
+        voucher.setShopId(shopId);
+        voucher.setBranchId(TrialBalanceMath.normalize(entry.getBranchId()));
+        voucher.setVoucherNumber(voucherNumber);
+        voucher.setVoucherDate(entry.getEntryDate());
+        voucher.setVoucherType(voucherType);
+        voucher.setStatus("POSTED");
+        voucher.setPostedAt(LocalDateTime.now());
+        voucher.setSourceType(sourceType);
+        voucher.setSourceId(entry.getId());
+        String narr = !blank(entry.getNarration())
+                ? entry.getNarration()
+                : "Other income " + entry.getIncomeTypeCode()
+                        + (blank(entry.getPayerName()) ? "" : " — " + entry.getPayerName());
+        voucher.setNarration(narr);
+        voucher.addLine(CashbookPostingSupport.line(debitAccount.getId(), amount, 0, mode + " " + debitCode, 1));
+        voucher.addLine(CashbookPostingSupport.line(incomeAccount.getId(), 0, amount, entry.getIncomeTypeCode(), 2));
+        voucher.setTotalDebit(amount);
+        voucher.setTotalCredit(amount);
+        if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {
+            throw new IllegalArgumentException("Other income voucher not balanced");
+        }
+        return voucherRepository.save(voucher);
     }
 
     private IncomeType validateAndResolveType(OtherIncomeRequest request, Long tenantId, String shopId) {
@@ -251,12 +320,20 @@ public class OtherIncomeService {
         if (request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("amount must be greater than zero");
         }
-        String mode = normalize(request.getPaymentMode());
-        if (!Set.of("CASH", "BANK", "UPI", "AR").contains(mode)) {
-            throw new IllegalArgumentException("paymentMode must be CASH|BANK|UPI|AR");
+        String typeCode = request.getIncomeTypeCode().trim().toUpperCase(Locale.ROOT);
+        if (SALES_TYPES.contains(typeCode)) {
+            throw new IllegalArgumentException(
+                    "Sales receipts belong on invoices / POS. Do not re-enter billed sales as other income.");
+        }
+        String mode = CashbookPaymentModes.normalize(request.getPaymentMode());
+        if (!CashbookPaymentModes.INCOME.contains(mode)) {
+            throw new IllegalArgumentException("Unsupported paymentMode: " + request.getPaymentMode());
+        }
+        if (CashbookPaymentModes.isCheque(mode) && blank(request.getChequeNo())) {
+            throw new IllegalArgumentException("Cheque number is required for cheque receipts");
         }
         return incomeTypeRepository
-                .findByTenantIdAndShopIdAndCode(tenantId, shopId, request.getIncomeTypeCode().trim().toUpperCase(Locale.ROOT))
+                .findByTenantIdAndShopIdAndCode(tenantId, shopId, typeCode)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown income type: " + request.getIncomeTypeCode() + " — seed defaults first"));
     }
@@ -266,22 +343,16 @@ public class OtherIncomeService {
         entry.setIncomeTypeCode(type.getCode());
         entry.setLedgerAccountId(type.getLedgerAccountId());
         entry.setAmount(request.getAmount().setScale(2, RoundingMode.HALF_UP));
-        entry.setPaymentMode(normalize(request.getPaymentMode()));
+        entry.setPaymentMode(CashbookPaymentModes.normalize(request.getPaymentMode()));
         entry.setCashAccountCode(trimToNull(request.getCashAccountCode()));
         entry.setPayerName(trimToNull(request.getPayerName()));
         entry.setNarration(trimToNull(request.getNarration()));
         entry.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
-    }
-
-    private String resolveDebitAccountCode(String mode, String override) {
-        if (!blank(override)) {
-            return override.trim();
-        }
-        return switch (mode) {
-            case "CASH" -> CODE_CASH;
-            case "AR" -> CODE_DEBTORS;
-            default -> CODE_BANK;
-        };
+        entry.setReferenceNo(trimToNull(request.getReferenceNo()));
+        entry.setNotes(trimToNull(request.getNotes()));
+        entry.setChequeNo(trimToNull(request.getChequeNo()));
+        entry.setChequeDate(request.getChequeDate());
+        entry.setAttachmentUri(trimToNull(request.getAttachmentUri()));
     }
 
     private LedgerAccount requireAccount(Long tenantId, String shopId, String code) {
@@ -291,28 +362,26 @@ public class OtherIncomeService {
                         "Missing ledger account code " + code + " — seed defaults first"));
     }
 
-    private static LedgerVoucherLine line(Long accountId, double debit, double credit, String narration, int lineNo) {
-        LedgerVoucherLine line = new LedgerVoucherLine();
-        line.setAccountId(accountId);
-        line.setDebit(round2(debit));
-        line.setCredit(round2(credit));
-        line.setLineNarration(narration);
-        line.setLineNo(lineNo);
-        return line;
-    }
-
     private void assertEnabled() {
         if (!properties.isEnabled()) {
             throw new IllegalStateException("Expense module is disabled (ledger.expense-module.enabled=false)");
         }
     }
 
-    private static double safe(Double value) {
-        return value == null ? 0.0 : value;
-    }
-
-    private static double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
+    static Map<String, Object> snapshot(OtherIncomeEntry entry) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", entry.getId());
+        map.put("entryDate", entry.getEntryDate());
+        map.put("incomeTypeCode", entry.getIncomeTypeCode());
+        map.put("amount", entry.getAmount());
+        map.put("paymentMode", entry.getPaymentMode());
+        map.put("payerName", entry.getPayerName());
+        map.put("narration", entry.getNarration());
+        map.put("status", entry.getStatus());
+        map.put("voucherId", entry.getVoucherId());
+        map.put("referenceNo", entry.getReferenceNo());
+        map.put("chequeNo", entry.getChequeNo());
+        return map;
     }
 
     private static String normalize(String value) {

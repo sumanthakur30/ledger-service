@@ -4,8 +4,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -18,7 +20,6 @@ import com.shopmanagement.ledgerservice.model.ExpenseCategory;
 import com.shopmanagement.ledgerservice.model.ExpenseEntry;
 import com.shopmanagement.ledgerservice.model.LedgerAccount;
 import com.shopmanagement.ledgerservice.model.LedgerVoucher;
-import com.shopmanagement.ledgerservice.model.LedgerVoucherLine;
 import com.shopmanagement.ledgerservice.repository.ExpenseCategoryRepository;
 import com.shopmanagement.ledgerservice.repository.ExpenseEntryRepository;
 import com.shopmanagement.ledgerservice.repository.LedgerAccountRepository;
@@ -26,13 +27,15 @@ import com.shopmanagement.ledgerservice.repository.LedgerVoucherRepository;
 
 /**
  * Expense entries → balanced PAYMENT/JOURNAL vouchers (source_type EXPENSE_ENTRY).
- * MVP: finance role posts directly (status stays extensible for PENDING_APPROVAL later).
+ * Posted edits reverse the current voucher and post a replacement; voids reverse, they do not delete.
  */
 @Service
 public class ExpenseEntryService {
 
     public static final String SOURCE_EXPENSE = "EXPENSE_ENTRY";
     public static final String SOURCE_EXPENSE_VOID = "EXPENSE_VOID";
+    public static final String SOURCE_EXPENSE_REVISE = "EXPENSE_REVISE";
+    public static final String SOURCE_EXPENSE_REPOST = "EXPENSE_REPOST";
     public static final String CODE_CASH = "1000";
     public static final String CODE_BANK = "1010";
     public static final String CODE_CREDITORS = "2000";
@@ -47,6 +50,8 @@ public class ExpenseEntryService {
     private final ChartOfAccountsService chartOfAccountsService;
     private final PeriodLockService periodLockService;
     private final ExpenseModuleProperties properties;
+    private final CashClosingGuard cashClosingGuard;
+    private final CashbookAuditService auditService;
 
     public ExpenseEntryService(
             ExpenseEntryRepository entryRepository,
@@ -55,7 +60,9 @@ public class ExpenseEntryService {
             LedgerVoucherRepository voucherRepository,
             ChartOfAccountsService chartOfAccountsService,
             PeriodLockService periodLockService,
-            ExpenseModuleProperties properties) {
+            ExpenseModuleProperties properties,
+            CashClosingGuard cashClosingGuard,
+            CashbookAuditService auditService) {
         this.entryRepository = entryRepository;
         this.categoryRepository = categoryRepository;
         this.accountRepository = accountRepository;
@@ -63,6 +70,8 @@ public class ExpenseEntryService {
         this.chartOfAccountsService = chartOfAccountsService;
         this.periodLockService = periodLockService;
         this.properties = properties;
+        this.cashClosingGuard = cashClosingGuard;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -97,6 +106,8 @@ public class ExpenseEntryService {
         Long tenantId = FinanceAccess.requireTenantId();
         String shopId = FinanceAccess.requireShopId();
         validateRequest(request, tenantId, shopId);
+        LocalDate date = request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now();
+        cashClosingGuard.assertOpen(date);
 
         ExpenseEntry entry = new ExpenseEntry();
         entry.setTenantId(tenantId);
@@ -106,7 +117,9 @@ public class ExpenseEntryService {
         entry.setStatus("DRAFT");
         entry.setSourceType(SOURCE_EXPENSE);
         entry.setRequestedBy(FinanceAccess.currentUsername());
-        return entryRepository.save(entry);
+        ExpenseEntry saved = entryRepository.save(entry);
+        auditService.record("EXPENSE", saved.getId(), "CREATE", null, snapshot(saved), null);
+        return saved;
     }
 
     @Transactional
@@ -114,14 +127,28 @@ public class ExpenseEntryService {
         assertEnabled();
         FinanceAccess.requireFinanceAccess();
         ExpenseEntry entry = get(id);
-        if (!EDITABLE.contains(normalize(entry.getStatus()))) {
-            throw new IllegalArgumentException("Only DRAFT/PENDING/APPROVED expenses can be edited");
+        String status = normalize(entry.getStatus());
+        if ("VOID".equals(status)) {
+            throw new IllegalArgumentException("Voided expenses cannot be edited");
         }
         Long tenantId = FinanceAccess.requireTenantId();
         String shopId = FinanceAccess.requireShopId();
         validateRequest(request, tenantId, shopId);
+        Map<String, Object> before = snapshot(entry);
+
+        if ("POSTED".equals(status)) {
+            return revisePosted(entry, request, tenantId, shopId, before);
+        }
+        if (!EDITABLE.contains(status)) {
+            throw new IllegalArgumentException("Only DRAFT/PENDING/APPROVED/POSTED expenses can be edited");
+        }
+        LocalDate newDate = request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now();
+        cashClosingGuard.assertOpen(entry.getEntryDate());
+        cashClosingGuard.assertOpen(newDate);
         applyRequest(entry, request);
-        return entryRepository.save(entry);
+        ExpenseEntry saved = entryRepository.save(entry);
+        auditService.record("EXPENSE", saved.getId(), "EDIT", before, snapshot(saved), null);
+        return saved;
     }
 
     /** Optional workflow hook — not required for MVP post-by-finance-role. */
@@ -178,56 +205,22 @@ public class ExpenseEntryService {
         }
 
         periodLockService.assertOpen(entry.getEntryDate());
-        chartOfAccountsService.seedDefaults();
-
-        ExpenseCategory category = categoryRepository
-                .findByIdAndTenantIdAndShopId(entry.getCategoryId(), tenantId, shopId)
-                .orElseThrow(() -> new IllegalArgumentException("Category not found: " + entry.getCategoryId()));
-        LedgerAccount expenseAccount = accountRepository
-                .findByIdAndTenantIdAndShopId(category.getLedgerAccountId(), tenantId, shopId)
-                .orElseThrow(() -> new IllegalArgumentException("Expense ledger account missing"));
-
-        double amount = round2(entry.getAmount().add(nz(entry.getTaxAmount())).doubleValue());
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Expense amount must be greater than zero");
-        }
-
-        String mode = normalize(entry.getPaymentMode());
-        String creditCode = resolveCreditAccountCode(mode, entry.getCashAccountCode());
-        LedgerAccount creditAccount = requireAccount(tenantId, shopId, creditCode);
-        String voucherType = "CREDIT".equals(mode) ? "JOURNAL" : "PAYMENT";
-
-        LedgerVoucher voucher = new LedgerVoucher();
-        voucher.setTenantId(tenantId);
-        voucher.setShopId(shopId);
-        voucher.setBranchId(TrialBalanceMath.normalize(entry.getBranchId()));
-        voucher.setVoucherNumber("EXP-" + entry.getId());
-        voucher.setVoucherDate(entry.getEntryDate());
-        voucher.setVoucherType(voucherType);
-        voucher.setStatus("POSTED");
-        voucher.setPostedAt(LocalDateTime.now());
-        voucher.setSourceType(SOURCE_EXPENSE);
-        voucher.setSourceId(entry.getId());
-        String narr = !blank(entry.getNarration())
-                ? entry.getNarration()
-                : "Expense " + category.getName()
-                        + (blank(entry.getVendorName()) ? "" : " — " + entry.getVendorName());
-        voucher.setNarration(narr);
-        voucher.addLine(line(expenseAccount.getId(), amount, 0, category.getCode(), 1));
-        voucher.addLine(line(creditAccount.getId(), 0, amount, mode + " " + creditCode, 2));
-        voucher.setTotalDebit(amount);
-        voucher.setTotalCredit(amount);
-        if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {
-            throw new IllegalArgumentException("Expense voucher not balanced");
-        }
-        LedgerVoucher saved = voucherRepository.save(voucher);
-        entry.setVoucherId(saved.getId());
+        cashClosingGuard.assertOpen(entry.getEntryDate());
+        LedgerVoucher savedVoucher = postVoucher(entry, tenantId, shopId, SOURCE_EXPENSE, "EXP-" + entry.getId());
+        entry.setVoucherId(savedVoucher.getId());
         entry.setStatus("POSTED");
-        return entryRepository.save(entry);
+        ExpenseEntry saved = entryRepository.save(entry);
+        auditService.record("EXPENSE", saved.getId(), "POST", null, snapshot(saved), null);
+        return saved;
     }
 
     @Transactional
     public ExpenseEntry voidEntry(Long id) {
+        return voidEntry(id, null);
+    }
+
+    @Transactional
+    public ExpenseEntry voidEntry(Long id, String reason) {
         assertEnabled();
         FinanceAccess.requireFinanceAccess();
         Long tenantId = FinanceAccess.requireTenantId();
@@ -236,50 +229,119 @@ public class ExpenseEntryService {
         if ("VOID".equalsIgnoreCase(entry.getStatus())) {
             return entry;
         }
+        Map<String, Object> before = snapshot(entry);
+        cashClosingGuard.assertOpen(entry.getEntryDate());
         if (!"POSTED".equalsIgnoreCase(entry.getStatus())) {
             entry.setStatus("VOID");
-            return entryRepository.save(entry);
-        }
-
-        Optional<LedgerVoucher> existingVoid = voucherRepository.findDetailedBySource(
-                tenantId, shopId, SOURCE_EXPENSE_VOID, entry.getId());
-        if (existingVoid.isPresent()) {
-            entry.setStatus("VOID");
-            return entryRepository.save(entry);
+            entry.setVoidReason(trimToNull(reason));
+            ExpenseEntry saved = entryRepository.save(entry);
+            auditService.record("EXPENSE", saved.getId(), "VOID", before, snapshot(saved), reason);
+            return saved;
         }
 
         LedgerVoucher original = voucherRepository
                 .findDetailedByIdAndTenantIdAndShopId(entry.getVoucherId(), tenantId, shopId)
                 .orElseThrow(() -> new IllegalArgumentException("Posted voucher not found for expense"));
+        CashbookPostingSupport.assertNotReconciled(original);
         periodLockService.assertOpen(LocalDate.now());
+        periodLockService.assertOpen(entry.getEntryDate());
 
-        LedgerVoucher reverse = new LedgerVoucher();
-        reverse.setTenantId(tenantId);
-        reverse.setShopId(shopId);
-        reverse.setBranchId(original.getBranchId());
-        reverse.setVoucherNumber("EXP-VOID-" + entry.getId());
-        reverse.setVoucherDate(LocalDate.now());
-        reverse.setVoucherType("JOURNAL");
-        reverse.setStatus("POSTED");
-        reverse.setPostedAt(LocalDateTime.now());
-        reverse.setSourceType(SOURCE_EXPENSE_VOID);
-        reverse.setSourceId(entry.getId());
-        reverse.setNarration("Void expense #" + entry.getId() + " (reverses " + original.getVoucherNumber() + ")");
-        int lineNo = 1;
-        double debit = 0;
-        double credit = 0;
-        for (LedgerVoucherLine ol : original.getLines()) {
-            // Swap debit/credit
-            reverse.addLine(line(ol.getAccountId(), safe(ol.getCredit()), safe(ol.getDebit()),
-                    "Reversal", lineNo++));
-            debit += safe(ol.getCredit());
-            credit += safe(ol.getDebit());
+        Optional<LedgerVoucher> existingVoid = voucherRepository.findDetailedBySource(
+                tenantId, shopId, SOURCE_EXPENSE_VOID, entry.getId());
+        if (existingVoid.isEmpty()) {
+            voucherRepository.save(CashbookPostingSupport.reverse(
+                    original,
+                    tenantId,
+                    shopId,
+                    CashbookPostingSupport.uniqueNumber("EXP-VOID-", entry.getId()),
+                    SOURCE_EXPENSE_VOID,
+                    entry.getId(),
+                    "Void expense #" + entry.getId() + " (reverses " + original.getVoucherNumber() + ")"));
         }
-        reverse.setTotalDebit(round2(debit));
-        reverse.setTotalCredit(round2(credit));
-        voucherRepository.save(reverse);
         entry.setStatus("VOID");
-        return entryRepository.save(entry);
+        entry.setVoidReason(trimToNull(reason));
+        ExpenseEntry saved = entryRepository.save(entry);
+        auditService.record("EXPENSE", saved.getId(), "VOID", before, snapshot(saved), reason);
+        return saved;
+    }
+
+    private ExpenseEntry revisePosted(
+            ExpenseEntry entry, ExpenseEntryRequest request, Long tenantId, String shopId, Map<String, Object> before) {
+        LocalDate newDate = request.getEntryDate() != null ? request.getEntryDate() : LocalDate.now();
+        cashClosingGuard.assertOpen(entry.getEntryDate());
+        cashClosingGuard.assertOpen(newDate);
+        periodLockService.assertOpen(entry.getEntryDate());
+        periodLockService.assertOpen(newDate);
+        LedgerVoucher original = voucherRepository
+                .findDetailedByIdAndTenantIdAndShopId(entry.getVoucherId(), tenantId, shopId)
+                .orElseThrow(() -> new IllegalArgumentException("Posted voucher not found for expense"));
+        CashbookPostingSupport.assertNotReconciled(original);
+        voucherRepository.save(CashbookPostingSupport.reverse(
+                original,
+                tenantId,
+                shopId,
+                CashbookPostingSupport.uniqueNumber("EXP-REV-", entry.getId()),
+                SOURCE_EXPENSE_REVISE,
+                entry.getId(),
+                "Revise expense #" + entry.getId() + " (reverses " + original.getVoucherNumber() + ")"));
+        applyRequest(entry, request);
+        LedgerVoucher reposted = postVoucher(
+                entry,
+                tenantId,
+                shopId,
+                SOURCE_EXPENSE_REPOST,
+                CashbookPostingSupport.uniqueNumber("EXP-", entry.getId()));
+        entry.setVoucherId(reposted.getId());
+        entry.setStatus("POSTED");
+        ExpenseEntry saved = entryRepository.save(entry);
+        auditService.record("EXPENSE", saved.getId(), "EDIT", before, snapshot(saved), "Posted reverse and repost");
+        return saved;
+    }
+
+    private LedgerVoucher postVoucher(
+            ExpenseEntry entry, Long tenantId, String shopId, String sourceType, String voucherNumber) {
+        chartOfAccountsService.seedDefaults();
+        ExpenseCategory category = categoryRepository
+                .findByIdAndTenantIdAndShopId(entry.getCategoryId(), tenantId, shopId)
+                .orElseThrow(() -> new IllegalArgumentException("Category not found: " + entry.getCategoryId()));
+        LedgerAccount expenseAccount = accountRepository
+                .findByIdAndTenantIdAndShopId(category.getLedgerAccountId(), tenantId, shopId)
+                .orElseThrow(() -> new IllegalArgumentException("Expense ledger account missing"));
+
+        double amount = CashbookPostingSupport.round2(entry.getAmount().add(nz(entry.getTaxAmount())).doubleValue());
+        if (amount <= 0) {
+            throw new IllegalArgumentException("Expense amount must be greater than zero");
+        }
+
+        String mode = normalize(entry.getPaymentMode());
+        String creditCode = CashbookPaymentModes.expenseCreditAccount(mode, entry.getCashAccountCode());
+        LedgerAccount creditAccount = requireAccount(tenantId, shopId, creditCode);
+        String voucherType = CashbookPaymentModes.isCreditExpense(mode) ? "JOURNAL" : "PAYMENT";
+
+        LedgerVoucher voucher = new LedgerVoucher();
+        voucher.setTenantId(tenantId);
+        voucher.setShopId(shopId);
+        voucher.setBranchId(TrialBalanceMath.normalize(entry.getBranchId()));
+        voucher.setVoucherNumber(voucherNumber);
+        voucher.setVoucherDate(entry.getEntryDate());
+        voucher.setVoucherType(voucherType);
+        voucher.setStatus("POSTED");
+        voucher.setPostedAt(LocalDateTime.now());
+        voucher.setSourceType(sourceType);
+        voucher.setSourceId(entry.getId());
+        String narr = !blank(entry.getNarration())
+                ? entry.getNarration()
+                : "Expense " + category.getName()
+                        + (blank(entry.getVendorName()) ? "" : " — " + entry.getVendorName());
+        voucher.setNarration(narr);
+        voucher.addLine(CashbookPostingSupport.line(expenseAccount.getId(), amount, 0, category.getCode(), 1));
+        voucher.addLine(CashbookPostingSupport.line(creditAccount.getId(), 0, amount, mode + " " + creditCode, 2));
+        voucher.setTotalDebit(amount);
+        voucher.setTotalCredit(amount);
+        if (!VoucherService.isBalanced(voucher.getTotalDebit(), voucher.getTotalCredit())) {
+            throw new IllegalArgumentException("Expense voucher not balanced");
+        }
+        return voucherRepository.save(voucher);
     }
 
     private void validateRequest(ExpenseEntryRequest request, Long tenantId, String shopId) {
@@ -290,12 +352,18 @@ public class ExpenseEntryService {
         if (request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("amount must be greater than zero");
         }
+        if (request.getEntryDate() != null && request.getEntryDate().isAfter(LocalDate.now().plusDays(1))) {
+            throw new IllegalArgumentException("Expense date cannot be in the future");
+        }
         categoryRepository
                 .findByIdAndTenantIdAndShopId(request.getCategoryId(), tenantId, shopId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown category: " + request.getCategoryId()));
-        String mode = normalize(request.getPaymentMode());
-        if (!Set.of("CASH", "BANK", "UPI", "CREDIT").contains(mode)) {
-            throw new IllegalArgumentException("paymentMode must be CASH|BANK|UPI|CREDIT");
+        String mode = CashbookPaymentModes.normalize(request.getPaymentMode());
+        if (!CashbookPaymentModes.EXPENSE.contains(mode)) {
+            throw new IllegalArgumentException("Unsupported paymentMode: " + request.getPaymentMode());
+        }
+        if (CashbookPaymentModes.isCheque(mode) && blank(request.getChequeNo())) {
+            throw new IllegalArgumentException("Cheque number is required for cheque payments");
         }
     }
 
@@ -307,23 +375,18 @@ public class ExpenseEntryService {
                 ? request.getTaxAmount().setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO);
         entry.setCurrency(blank(request.getCurrency()) ? "INR" : request.getCurrency().trim().toUpperCase(Locale.ROOT));
-        entry.setPaymentMode(normalize(request.getPaymentMode()));
+        entry.setPaymentMode(CashbookPaymentModes.normalize(request.getPaymentMode()));
         entry.setCashAccountCode(trimToNull(request.getCashAccountCode()));
         entry.setVendorName(trimToNull(request.getVendorName()));
         entry.setNarration(trimToNull(request.getNarration()));
         entry.setAttachmentUri(trimToNull(request.getAttachmentUri()));
         entry.setBranchId(TrialBalanceMath.normalize(request.getBranchId()));
-    }
-
-    private String resolveCreditAccountCode(String mode, String override) {
-        if (!blank(override)) {
-            return override.trim();
-        }
-        return switch (mode) {
-            case "CASH" -> CODE_CASH;
-            case "CREDIT" -> CODE_CREDITORS;
-            default -> CODE_BANK; // BANK, UPI
-        };
+        entry.setSubcategory(trimToNull(request.getSubcategory()));
+        entry.setReferenceNo(trimToNull(request.getReferenceNo()));
+        entry.setBillNo(trimToNull(request.getBillNo()));
+        entry.setNotes(trimToNull(request.getNotes()));
+        entry.setChequeNo(trimToNull(request.getChequeNo()));
+        entry.setChequeDate(request.getChequeDate());
     }
 
     private LedgerAccount requireAccount(Long tenantId, String shopId, String code) {
@@ -333,32 +396,32 @@ public class ExpenseEntryService {
                         "Missing ledger account code " + code + " — seed defaults first"));
     }
 
-    private static LedgerVoucherLine line(Long accountId, double debit, double credit, String narration, int lineNo) {
-        LedgerVoucherLine line = new LedgerVoucherLine();
-        line.setAccountId(accountId);
-        line.setDebit(round2(debit));
-        line.setCredit(round2(credit));
-        line.setLineNarration(narration);
-        line.setLineNo(lineNo);
-        return line;
-    }
-
     private void assertEnabled() {
         if (!properties.isEnabled()) {
             throw new IllegalStateException("Expense module is disabled (ledger.expense-module.enabled=false)");
         }
     }
 
+    static Map<String, Object> snapshot(ExpenseEntry entry) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", entry.getId());
+        map.put("entryDate", entry.getEntryDate());
+        map.put("categoryId", entry.getCategoryId());
+        map.put("amount", entry.getAmount());
+        map.put("paymentMode", entry.getPaymentMode());
+        map.put("vendorName", entry.getVendorName());
+        map.put("narration", entry.getNarration());
+        map.put("status", entry.getStatus());
+        map.put("voucherId", entry.getVoucherId());
+        map.put("subcategory", entry.getSubcategory());
+        map.put("referenceNo", entry.getReferenceNo());
+        map.put("billNo", entry.getBillNo());
+        map.put("chequeNo", entry.getChequeNo());
+        return map;
+    }
+
     private static BigDecimal nz(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
-    }
-
-    private static double safe(Double value) {
-        return value == null ? 0.0 : value;
-    }
-
-    private static double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
     }
 
     private static String normalize(String value) {

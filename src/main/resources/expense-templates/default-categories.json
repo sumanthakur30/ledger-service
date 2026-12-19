@@ -2,12 +2,19 @@
   "expenseCategories": [
     { "code": "RENT", "name": "Rent", "ledgerAccountCode": "5600", "ledgerAccountName": "Rent expense", "sortOrder": 10 },
     { "code": "UTILITIES", "name": "Utilities", "ledgerAccountCode": "5610", "ledgerAccountName": "Utilities expense", "sortOrder": 20 },
+    { "code": "ELECTRICITY", "name": "Electricity", "ledgerAccountCode": "5611", "ledgerAccountName": "Electricity expense", "sortOrder": 21 },
+    { "code": "WATER", "name": "Water", "ledgerAccountCode": "5612", "ledgerAccountName": "Water expense", "sortOrder": 22 },
+    { "code": "INTERNET", "name": "Internet", "ledgerAccountCode": "5613", "ledgerAccountName": "Internet expense", "sortOrder": 23 },
     { "code": "SALARIES", "name": "Salaries", "ledgerAccountCode": "5620", "ledgerAccountName": "Salaries expense", "sortOrder": 30 },
     { "code": "MARKETING", "name": "Marketing", "ledgerAccountCode": "5630", "ledgerAccountName": "Marketing expense", "sortOrder": 40 },
     { "code": "TRANSPORT", "name": "Transport", "ledgerAccountCode": "5640", "ledgerAccountName": "Transport expense", "sortOrder": 50 },
     { "code": "MAINTENANCE", "name": "Maintenance", "ledgerAccountCode": "5650", "ledgerAccountName": "Maintenance expense", "sortOrder": 60 },
+    { "code": "REPAIRS", "name": "Repairs and Maintenance", "ledgerAccountCode": "5651", "ledgerAccountName": "Repairs and maintenance", "sortOrder": 61 },
     { "code": "PROF_FEES", "name": "Professional fees", "ledgerAccountCode": "5660", "ledgerAccountName": "Professional fees", "sortOrder": 70 },
     { "code": "BANK_CHARGES", "name": "Bank charges", "ledgerAccountCode": "5670", "ledgerAccountName": "Bank charges", "sortOrder": 80 },
+    { "code": "OFFICE", "name": "Office Supplies", "ledgerAccountCode": "5680", "ledgerAccountName": "Office supplies", "sortOrder": 81 },
+    { "code": "STATIONERY", "name": "Stationery", "ledgerAccountCode": "5681", "ledgerAccountName": "Stationery", "sortOrder": 82 },
+    { "code": "PACKAGING", "name": "Packaging", "ledgerAccountCode": "5682", "ledgerAccountName": "Packaging", "sortOrder": 83 },
     { "code": "MISC", "name": "Miscellaneous", "ledgerAccountCode": "5690", "ledgerAccountName": "Miscellaneous expense", "sortOrder": 90 }
   ],
   "incomeTypes": [

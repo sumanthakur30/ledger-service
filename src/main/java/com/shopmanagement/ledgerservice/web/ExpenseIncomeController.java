@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.shopmanagement.ledgerservice.dto.ExpenseCategoryRequest;
 import com.shopmanagement.ledgerservice.dto.ExpenseEntryRequest;
 import com.shopmanagement.ledgerservice.dto.OtherIncomeRequest;
+import com.shopmanagement.ledgerservice.dto.VoidReasonRequest;
 import com.shopmanagement.ledgerservice.model.ExpenseCategory;
 import com.shopmanagement.ledgerservice.model.ExpenseEntry;
 import com.shopmanagement.ledgerservice.model.IncomeType;
@@ -119,8 +120,10 @@ public class ExpenseIncomeController {
     }
 
     @PostMapping("/expenses/{id:\\d+}/void")
-    public ExpenseEntry voidExpense(@PathVariable Long id) {
-        return expenseEntryService.voidEntry(id);
+    public ExpenseEntry voidExpense(
+            @PathVariable Long id,
+            @RequestBody(required = false) VoidReasonRequest request) {
+        return expenseEntryService.voidEntry(id, request != null ? request.getReason() : null);
     }
 
     @GetMapping("/other-incomes")
@@ -153,7 +156,9 @@ public class ExpenseIncomeController {
     }
 
     @PostMapping("/other-incomes/{id:\\d+}/void")
-    public OtherIncomeEntry voidOtherIncome(@PathVariable Long id) {
-        return otherIncomeService.voidEntry(id);
+    public OtherIncomeEntry voidOtherIncome(
+            @PathVariable Long id,
+            @RequestBody(required = false) VoidReasonRequest request) {
+        return otherIncomeService.voidEntry(id, request != null ? request.getReason() : null);
     }
 }
